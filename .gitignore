@@ -1,0 +1,45 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+*.crt
+*.p12
+
+# Runtime data & media libraries
+data/
+appdata/
+media-hub-lite/
+caddy_data/
+caddy_config/
+media/
+downloads/
+
+# Backups & databases
+backups/
+*.tar.gz
+*.tar.zst
+*.zip
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+*~
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# OS metadata
+.DS_Store
+Thumbs.db

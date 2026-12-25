@@ -1,0 +1,120 @@
+{
+	auto_https off
+}
+
+# Main Web Portal (Homepage + Media Services)
+:{$PORT_WEB} {
+	tls internal
+
+	# Tomato Novel WebUI handles its own authentication; avoid double basic_auth
+	handle /tomato* {
+		reverse_proxy 172.28.0.20:18423 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-For {remote_host}
+			header_up Host {host}
+		}
+	}
+
+	# All other services behind Caddy 2.8+ basic_auth
+	handle {
+		basic_auth {
+			{$CADDY_USER} {$CADDY_PASS_HASH}
+		}
+
+		handle_path /stash/* {
+			reverse_proxy stash:9999 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle_path /lrr/* {
+			reverse_proxy lanraragi:3000 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle /abs* {
+			reverse_proxy audiobookshelf:80 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle /kavita* {
+			reverse_proxy kavita:5000 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle {
+			reverse_proxy homepage:3000 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+	}
+}
+
+# media-hub-lite Backend Downloader
+:{$PORT_DL} {
+	tls internal
+
+	basic_auth {
+		{$CADDY_USER} {$CADDY_PASS_HASH}
+	}
+
+	handle /media/api/events {
+		reverse_proxy 172.28.0.30:8080 {
+			flush_interval -1
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-For {remote_host}
+			header_up Host {host}
+		}
+	}
+
+	handle {
+		reverse_proxy 172.28.0.30:8080 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-For {remote_host}
+			header_up Host {host}
+		}
+	}
+}
+
+# SillyTavern
+:{$PORT_ST} {
+	tls internal
+
+	basic_auth {
+		{$CADDY_USER} {$CADDY_PASS_HASH}
+	}
+
+	reverse_proxy sillytavern:8000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+		header_up Host {host}
+	}
+}
+
+# Optional Kikoeru ASMR (uncomment when running with --profile kikoeru)
+# :{$PORT_ASMR} {
+# 	tls internal
+#
+# 	basic_auth {
+# 		{$CADDY_USER} {$CADDY_PASS_HASH}
+# 	}
+#
+# 	reverse_proxy kikoeru:8888 {
+# 		header_up X-Forwarded-Proto {scheme}
+# 		header_up X-Forwarded-For {remote_host}
+# 		header_up Host {host}
+# 	}
+# }

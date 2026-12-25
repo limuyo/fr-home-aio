@@ -1,0 +1,271 @@
+name: fr-home-aio
+
+networks:
+  hub_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "2"
+
+services:
+  xray:
+    image: ghcr.io/xtls/xray-core:latest
+    container_name: xray
+    restart: unless-stopped
+    network_mode: host
+    command: ["run", "-c", "/etc/xray/config.json"]
+    volumes:
+      - ./appdata/xray/config.json:/etc/xray/config.json:ro
+    mem_limit: 256m
+    cpus: 0.50
+    logging: *default-logging
+
+  hysteria:
+    image: tobyxdd/hysteria:latest
+    container_name: hysteria
+    restart: unless-stopped
+    network_mode: host
+    command: ["server", "-c", "/etc/hysteria.yaml"]
+    volumes:
+      - ./appdata/hysteria/hysteria.yaml:/etc/hysteria.yaml:ro
+      - ./appdata/hysteria/certs:/etc/hysteria/certs:ro
+    mem_limit: 256m
+    cpus: 0.50
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "${PORT_WEB:-24444}:${PORT_WEB:-24444}"
+      - "${PORT_DL:-24445}:${PORT_DL:-24445}"
+      - "${PORT_ST:-24446}:${PORT_ST:-24446}"
+    environment:
+      - PORT_WEB=${PORT_WEB:-24444}
+      - PORT_DL=${PORT_DL:-24445}
+      - PORT_ST=${PORT_ST:-24446}
+      - PORT_ASMR=${PORT_ASMR:-24447}
+      - CADDY_USER=${CADDY_USER:-admin}
+      - CADDY_PASS_HASH=${CADDY_PASS_HASH}
+    volumes:
+      - ./appdata/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./appdata/caddy/data:/data
+      - ./appdata/caddy/config:/config
+    networks:
+      hub_net:
+        ipv4_address: 172.28.0.10
+    depends_on:
+      - homepage
+      - stash
+      - lanraragi
+      - kavita
+      - audiobookshelf
+      - sillytavern
+      - tomato-webui
+      - media-backend
+    mem_limit: 192m
+    cpus: 0.50
+    logging: *default-logging
+
+  tomato-webui:
+    image: zhongbai233/tomato-novel-downloader-webui:latest-musl
+    container_name: tomato-webui
+    restart: unless-stopped
+    expose:
+      - "18423"
+    environment:
+      - TOMATO_WEB_BASE_PATH=/tomato
+      - TOMATO_WEB_TRUSTED_PROXIES=127.0.0.1,172.28.0.10
+      - TOMATO_WEB_COOKIE_SECURE=true
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/tomato:/data
+      - ./media/novels:/data/books
+    networks:
+      hub_net:
+        ipv4_address: 172.28.0.20
+    mem_limit: 512m
+    cpus: 0.50
+    logging: *default-logging
+
+  media-backend:
+    build:
+      context: ./media-hub-lite/backend
+    container_name: media-backend
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
+    expose:
+      - "8080"
+    environment:
+      - FILE_TTL_MINUTES=120
+      - MIN_FREE_MB=4096
+      - MAX_FILESIZE_MB=2048
+      - MAX_CONCURRENT_DOWNLOADS=1
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./media/downloads:/data/downloads
+      - ./appdata/media-hub/secrets:/data/secrets
+    networks:
+      hub_net:
+        ipv4_address: 172.28.0.30
+    mem_limit: 1024m
+    cpus: 1.00
+    logging: *default-logging
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      - HOMEPAGE_ALLOWED_HOSTS=*
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/homepage:/app/config
+    networks:
+      - hub_net
+    mem_limit: 256m
+    cpus: 0.50
+    logging: *default-logging
+
+  stash:
+    image: stashapp/stash:latest
+    container_name: stash
+    restart: unless-stopped
+    expose:
+      - "9999"
+    environment:
+      - STASH_STASH=/data/
+      - STASH_GENERATED=/generated/
+      - STASH_METADATA=/metadata/
+      - STASH_CACHE=/cache/
+      - STASH_PORT=9999
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/stash/config:/root/.stash
+      - ./media/videos:/data/videos
+      - ./media/images:/data/images
+      - ./appdata/stash/metadata:/metadata
+      - ./appdata/stash/cache:/cache
+      - ./appdata/stash/generated:/generated
+    networks:
+      - hub_net
+    mem_limit: 1536m
+    cpus: 1.00
+    logging: *default-logging
+
+  lanraragi:
+    image: difegue/lanraragi:latest
+    container_name: lanraragi
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      - LRR_NETWORK=http://*:3000
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/lanraragi/lrr.conf:/home/koyomi/lanraragi/lrr.conf
+      - ./media/manga:/home/koyomi/lanraragi/content
+      - ./appdata/lanraragi/database:/home/koyomi/lanraragi/database
+      - ./appdata/lanraragi/thumb:/home/koyomi/lanraragi/thumb
+    networks:
+      - hub_net
+    mem_limit: 1024m
+    cpus: 0.75
+    logging: *default-logging
+
+  kavita:
+    image: jvmilazz0/kavita:latest
+    container_name: kavita
+    restart: unless-stopped
+    expose:
+      - "5000"
+    environment:
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/kavita:/kavita/config
+      - ./media/books:/books:ro
+      - ./media/manga:/manga:ro
+      - ./media/novels:/novels:ro
+    networks:
+      - hub_net
+    mem_limit: 1024m
+    cpus: 0.75
+    logging: *default-logging
+
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    restart: unless-stopped
+    expose:
+      - "80"
+    environment:
+      - ROUTER_BASE_PATH=/abs
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/audiobookshelf/config:/config
+      - ./appdata/audiobookshelf/metadata:/metadata
+      - ./media/audiobooks:/audiobooks
+      - ./media/podcasts:/podcasts
+    networks:
+      - hub_net
+    mem_limit: 768m
+    cpus: 0.50
+    logging: *default-logging
+
+  sillytavern:
+    image: ghcr.io/sillytavern/sillytavern:latest
+    container_name: sillytavern
+    restart: unless-stopped
+    expose:
+      - "8000"
+    environment:
+      - SILLYTAVERN_LISTEN=true
+      - SILLYTAVERN_WHITELISTMODE=false
+      - SILLYTAVERN_BASICAUTHMODE=false
+      - SILLYTAVERN_EXTENSIONS_MODELS_AUTODOWNLOAD=false
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/sillytavern/config:/home/node/app/config
+      - ./appdata/sillytavern/data:/home/node/app/data
+      - ./appdata/sillytavern/extensions:/home/node/app/public/scripts/extensions/third-party
+    networks:
+      - hub_net
+    mem_limit: 768m
+    cpus: 0.50
+    logging: *default-logging
+
+  kikoeru:
+    image: mirrichwangd/kikoeru:latest
+    container_name: kikoeru
+    restart: unless-stopped
+    profiles:
+      - kikoeru
+    expose:
+      - "8888"
+    environment:
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./appdata/kikoeru/sqlite:/usr/src/kikoeru/sqlite
+      - ./appdata/kikoeru/covers:/usr/src/kikoeru/covers
+      - ./media/asmr:/usr/src/kikoeru/voice
+    networks:
+      - hub_net
+    mem_limit: 512m
+    cpus: 0.50
+    logging: *default-logging

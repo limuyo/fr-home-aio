@@ -1,0 +1,86 @@
+# SillyTavern configuration template for fr-home-aio
+# Auth is handled by Caddy reverse proxy (pinned to 172.28.0.10).
+# Low-CPU VPS optimizations: lazyLoadCharacters enabled, autoUpdate/autoDownload disabled.
+
+dataRoot: ./data
+listen: true
+port: 8000
+
+protocol:
+  ipv4: true
+  ipv6: false
+
+dnsPreferIPv6: false
+autorun: false
+
+# Access control (delegated to Caddy)
+whitelistMode: false
+enableForwardedWhitelist: true
+whitelist:
+  - 127.0.0.1
+  - ::1
+  - 172.28.0.10
+
+basicAuthMode: false
+basicAuthUser:
+  username: ""
+  password: ""
+
+enableUserAccounts: false
+enableDiscreetLogin: false
+
+forwardedHeaders:
+  trustedProxies:
+    - "127.0.0.1"
+    - "::1"
+    - "172.28.0.10"
+
+# Security defaults
+enableCorsProxy: false
+requestProxy:
+  enabled: false
+  url: ""
+  bypass:
+    - localhost
+    - 127.0.0.1
+    - 172.28.0.10
+
+skipContentCheck: false
+disableCsrfProtection: false
+securityOverride: false
+allowKeysExposure: false
+
+# Extensions & models (manual updates to protect disk/CPU on 60GB VPS)
+extensions:
+  enabled: true
+  autoUpdate: false
+  models:
+    autoDownload: false
+
+enableServerPlugins: false
+
+# Performance tuning for low-CPU VPS
+performance:
+  lazyLoadCharacters: true
+  memoryCacheCapacity: "100mb"
+  useDiskCache: true
+
+backups:
+  common:
+    numberOfBackups: 10
+  chat:
+    enabled: true
+    maxTotalBackups: 20
+    throttleInterval: 10000
+
+thumbnails:
+  enabled: true
+  format: "jpg"
+  quality: 85
+  dimensions:
+    bg: [160, 90]
+    avatar: [96, 144]
+
+logging:
+  enableAccessLog: false
+  minLogLevel: 1

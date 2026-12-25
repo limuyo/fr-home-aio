@@ -1,0 +1,33 @@
+listen: :__PORT_PROXY__
+
+tls:
+  cert: /etc/hysteria/certs/server.crt
+  key: /etc/hysteria/certs/server.key
+
+auth:
+  type: password
+  password: __HY2_PASS__
+
+ignoreClientBandwidth: false
+
+congestion:
+  type: bbr
+  bbrProfile: standard
+
+quic:
+  initStreamReceiveWindow: 8388608
+  maxStreamReceiveWindow: 8388608
+  initConnReceiveWindow: 20971520
+  maxConnReceiveWindow: 20971520
+
+masquerade:
+  type: proxy
+  proxy:
+    url: https://www.bing.com/
+    rewriteHost: true
+
+outbounds:
+  - name: direct
+    type: direct
+    direct:
+      mode: auto
