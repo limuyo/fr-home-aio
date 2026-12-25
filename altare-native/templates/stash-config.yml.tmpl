@@ -1,0 +1,24 @@
+host: 127.0.0.1
+port: 9999
+parallel_tasks: 1
+trusted_proxies:
+  - 127.0.0.1
+  - ::1
+database: __APP_DIR__/appdata/stash/stash-go.sqlite
+cache: __APP_DIR__/appdata/stash/cache
+generated: __APP_DIR__/appdata/stash/generated
+metadata: __APP_DIR__/appdata/stash/metadata
+blobs_path: __APP_DIR__/appdata/stash/blobs
+blobs_storage: DATABASE
+nobrowser: true
+generate_covers: true
+generate_previews: false
+generate_image_previews: false
+generate_markers: false
+generate_transcodes: false
+create_galleries_from_folders: true
+use_file_metadata: true
+calculate_md5: false
+stash:
+  - path: __APP_DIR__/media/videos
+  - path: __APP_DIR__/media/images

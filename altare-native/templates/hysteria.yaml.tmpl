@@ -1,0 +1,35 @@
+# Optional Hysteria 2 (UDP) template for Altare Native Sandbox.
+# OPT-IN ONLY: UDP on PORT_PROXY is unconfirmed on Altare Free Sandbox.
+listen: :__PORT_PROXY__
+
+tls:
+  cert: __APP_DIR__/appdata/hysteria/certs/server.crt
+  key: __APP_DIR__/appdata/hysteria/certs/server.key
+
+auth:
+  type: password
+  password: __HY2_PASS__
+
+ignoreClientBandwidth: false
+
+congestion:
+  type: bbr
+  bbrProfile: standard
+
+quic:
+  initStreamReceiveWindow: 8388608
+  maxStreamReceiveWindow: 8388608
+  initConnReceiveWindow: 20971520
+  maxConnReceiveWindow: 20971520
+
+masquerade:
+  type: proxy
+  proxy:
+    url: https://www.bing.com/
+    rewriteHost: true
+
+outbounds:
+  - name: direct
+    type: direct
+    direct:
+      mode: auto

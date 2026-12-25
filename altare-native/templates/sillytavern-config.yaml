@@ -1,0 +1,85 @@
+# SillyTavern configuration template for fr-home-aio (Altare Native)
+# Bound strictly to 127.0.0.1:8000; auth is handled by Caddy on PORT_WEB.
+# Tuned for 3 GiB RAM / 125% CPU / 10 GiB disk sandbox.
+
+dataRoot: ./data
+listen: true
+listenAddress:
+  ipv4: 127.0.0.1
+port: 8000
+
+protocol:
+  ipv4: true
+  ipv6: false
+
+dnsPreferIPv6: false
+autorun: false
+
+# Access control (delegated to Caddy reverse proxy on loopback)
+whitelistMode: false
+enableForwardedWhitelist: true
+whitelist:
+  - 127.0.0.1
+  - ::1
+
+basicAuthMode: false
+basicAuthUser:
+  username: ""
+  password: ""
+
+enableUserAccounts: false
+enableDiscreetLogin: false
+
+forwardedHeaders:
+  trustedProxies:
+    - "127.0.0.1"
+    - "::1"
+
+# Security defaults
+enableCorsProxy: false
+requestProxy:
+  enabled: false
+  url: ""
+  bypass:
+    - localhost
+    - 127.0.0.1
+
+skipContentCheck: false
+disableCsrfProtection: false
+securityOverride: false
+allowKeysExposure: false
+
+# Extensions & models (manual updates to protect 10 GiB disk and CPU)
+extensions:
+  enabled: true
+  autoUpdate: false
+  models:
+    autoDownload: false
+
+enableServerPlugins: false
+
+# Performance tuning for low-resource sandbox
+performance:
+  lazyLoadCharacters: true
+  memoryCacheCapacity: "100mb"
+  useDiskCache: true
+
+backups:
+  common:
+    numberOfBackups: 5
+  chat:
+    enabled: true
+    maxTotalBackups: 10
+    throttleInterval: 10000
+
+thumbnails:
+  enabled: true
+  format: "jpg"
+  quality: 85
+  dimensions:
+    bg: [160, 90]
+    avatar: [96, 144]
+
+logging:
+  enableAccessLog: false
+  minLogLevel: 1

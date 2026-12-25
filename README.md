@@ -1,5 +1,8 @@
 # fr-home-aio (v2.0 Ultra-Lite On-Demand Edition)
 
+> **Altare Free Sandbox / 无 Docker 沙箱？** 请使用原生二进制版 [altare-native/README.md](./altare-native/README.md)（零 Docker / 零 systemd / 单 Web 端口 / 常驻 < 250 MB 磁盘）。
+> 配套逐步执行手册见 [altare-native/MUSE_GUIDE.md](./altare-native/MUSE_GUIDE.md)。
+
 面向 **1.25 vCPU / 4GB RAM / 15GB 磁盘** 超低配 VPS 的极简按需一体化家庭媒体与 AI 交互栈部署仓库。
 严格遵守合规原则：**不包含任何盗版源、DRM 绕过工具或非官方逆向代理 API**，仅集成开源官方元数据刮削器（`stashapp/CommunityScrapers`、LANraragi 内置元数据插件、Audiobookshelf/Kavita 内置元数据）、自建非 DRM 中心 `limuyo/media-hub-lite` 以及官方合法免费 LLM API。
 

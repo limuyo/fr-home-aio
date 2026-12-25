@@ -1,0 +1,69 @@
+{
+	auto_https off
+}
+
+# Altare Native Single-Port Web Portal (Portal Mode)
+# All upstreams bind locally on 127.0.0.1 (no Docker / container DNS).
+:__PORT_WEB__ {
+	tls internal
+
+	# Tomato Novel WebUI handles its own authentication; avoid double basic_auth.
+	handle /tomato* {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:18423 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-For {remote_host}
+			header_up Host {host}
+		}
+	}
+
+	# All other routes require Caddy 2.8+ basic_auth.
+	handle {
+		basic_auth {
+			__ADMIN_USER__ __CADDY_PASS_HASH__
+		}
+
+		# SSE event stream: keep uncompressed and unbuffered.
+		handle /media/api/events {
+			reverse_proxy 127.0.0.1:8080 {
+				flush_interval -1
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle /media* {
+			encode zstd gzip
+			reverse_proxy 127.0.0.1:8080 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle /kavita* {
+			encode zstd gzip
+			reverse_proxy 127.0.0.1:5000 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle_path /stash/* {
+			encode zstd gzip
+			reverse_proxy 127.0.0.1:9999 {
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-For {remote_host}
+				header_up Host {host}
+			}
+		}
+
+		handle {
+			encode zstd gzip
+			root * __APP_DIR__/appdata/portal
+			file_server
+		}
+	}
+}
