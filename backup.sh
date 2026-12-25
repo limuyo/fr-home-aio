@@ -5,7 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 BACKUP_DIR="${SCRIPT_DIR}/backups"
-KEEP_COUNT=2
+# Keep latest 1 archive by default to save 15GB VPS disk space (override via KEEP_COUNT)
+KEEP_COUNT="${KEEP_COUNT:-1}"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 ARCHIVE="${BACKUP_DIR}/fr-home-aio-${TIMESTAMP}.tar.gz"
 

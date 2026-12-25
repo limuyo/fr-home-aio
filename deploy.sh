@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# fr-home-aio ultra-fast one-click deployment script (Debian 13 / trixie)
-# Supports --yes for zero-prompt non-interactive execution (e.g. MuseAI).
+# fr-home-aio v2.0 Ultra-Lite On-Demand Edition deployment script (Debian 13 / trixie)
+# Optimized for 1.25 vCPU / 4GB RAM / 15GB Disk VPS.
+# Supports --yes for zero-prompt non-interactive execution.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -13,7 +14,7 @@ for arg in "$@"; do
     -y|--yes) NON_INTERACTIVE=1 ;;
     -h|--help)
       echo "Usage: $0 [--yes]"
-      echo "Env vars: SERVER_HOST, SERVER_IPV6, PORT_PROXY, PORT_WEB, PORT_DL, PORT_ST, PORT_ASMR, ADMIN_USER, ADMIN_PASS, ENABLE_KIKOERU"
+      echo "Env vars: SERVER_HOST, SERVER_IPV6, PORT_PROXY, PORT_WEB, PORT_DL, PORT_ST, PORT_ASMR, ADMIN_USER, ADMIN_PASS, ENABLE_KIKOERU, ENABLE_ZRAM"
       exit 0
       ;;
   esac
@@ -44,6 +45,7 @@ PORT_ASMR="${PORT_ASMR:-24447}"
 ADMIN_USER="${ADMIN_USER:-admin}"
 ADMIN_PASS="${ADMIN_PASS:-}"
 ENABLE_KIKOERU="${ENABLE_KIKOERU:-0}"
+ENABLE_ZRAM="${ENABLE_ZRAM:-1}"
 TZ="${TZ:-Europe/Paris}"
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
@@ -75,7 +77,8 @@ prompt_default PORT_DL "Downloader Port (PORT_DL)" "$PORT_DL"
 prompt_default PORT_ST "SillyTavern Port (PORT_ST)" "$PORT_ST"
 prompt_default PORT_ASMR "Kikoeru / ASMR Port (PORT_ASMR)" "$PORT_ASMR"
 prompt_default ADMIN_USER "Admin Username (ADMIN_USER)" "$ADMIN_USER"
-prompt_default ENABLE_KIKOERU "Enable Kikoeru (0/1)" "$ENABLE_KIKOERU"
+prompt_default ENABLE_ZRAM "Enable 2GB ZRAM zstd burst swap (0/1)" "$ENABLE_ZRAM"
+prompt_default ENABLE_KIKOERU "Enable Kikoeru on initial start (0/1)" "$ENABLE_KIKOERU"
 
 if [[ -z "$ADMIN_PASS" ]]; then
   if [[ "$NON_INTERACTIVE" -eq 1 ]]; then
@@ -126,7 +129,57 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
-# 3. Apply sysctl tuning (BBR + fq, 16MB buffers, bindv6only=0)
+# 3. Optional 2GB ZRAM (zstd) setup — zero disk cost burst RAM
+# ---------------------------------------------------------------------------
+setup_zram() {
+  if [[ "$ENABLE_ZRAM" != "1" ]]; then
+    log "ZRAM setup skipped (ENABLE_ZRAM=${ENABLE_ZRAM})."
+    return 0
+  fi
+  if [[ -r /proc/swaps ]] && grep -q 'zram' /proc/swaps; then
+    log "ZRAM swap already active; skipping."
+    return 0
+  fi
+  if ! $SUDO modprobe zram >/dev/null 2>&1; then
+    warn "Kernel/VM lacks zram module; skipping 2GB ZRAM setup gracefully."
+    return 0
+  fi
+  local zdev="/dev/zram0"
+  if [[ ! -b "$zdev" ]]; then
+    warn "ZRAM device ${zdev} not present; skipping."
+    return 0
+  fi
+  # Choose zstd if supported, else fall back to lz4/default
+  local algo="zstd"
+  if [[ -r /sys/block/zram0/comp_algorithm ]]; then
+    if grep -q 'zstd' /sys/block/zram0/comp_algorithm; then
+      algo="zstd"
+    elif grep -q 'lz4' /sys/block/zram0/comp_algorithm; then
+      algo="lz4"
+    else
+      algo=""
+    fi
+  fi
+  if [[ -n "$algo" ]]; then
+    echo "$algo" | $SUDO tee /sys/block/zram0/comp_algorithm >/dev/null 2>&1 || true
+  fi
+  # 2GB uncompressed virtual swap size
+  if echo "2G" | $SUDO tee /sys/block/zram0/disksize >/dev/null 2>&1 || \
+     echo "2147483648" | $SUDO tee /sys/block/zram0/disksize >/dev/null 2>&1; then
+    if $SUDO mkswap "$zdev" >/dev/null 2>&1 && $SUDO swapon -p 100 "$zdev" >/dev/null 2>&1; then
+      log "Enabled 2GB ZRAM swap (${algo:-default}, prio 100) — zero disk cost."
+    else
+      warn "Could not activate ZRAM swap on ${zdev}; continuing without ZRAM."
+    fi
+  else
+    warn "Could not set ZRAM disksize on ${zdev}; continuing without ZRAM."
+  fi
+}
+
+setup_zram
+
+# ---------------------------------------------------------------------------
+# 4. Apply sysctl tuning (BBR + fq, 16MB buffers, bindv6only=0)
 # ---------------------------------------------------------------------------
 if [[ -f "templates/sysctl-proxy.conf" ]]; then
   log "Applying templates/sysctl-proxy.conf ..."
@@ -135,16 +188,17 @@ if [[ -f "templates/sysctl-proxy.conf" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Create directories & shallow-clone media-hub-lite
+# 5. Create directories & shallow-clone media-hub-lite
 # ---------------------------------------------------------------------------
 mkdir -p \
   appdata/caddy \
   appdata/xray \
   appdata/hysteria/certs \
-  appdata/homepage \
+  appdata/portal \
   appdata/kavita \
   appdata/lanraragi \
   appdata/stash/config \
+  appdata/stash/cache \
   appdata/sillytavern/config \
   appdata/tomato \
   appdata/media-hub/secrets \
@@ -165,16 +219,17 @@ if [[ -f "media-hub-lite/config.tomato.example.yml" && ! -f "appdata/tomato/conf
 fi
 
 # ---------------------------------------------------------------------------
-# 5. Parallel image pre-pull + parallel secret / cert / key generation
+# 6. Parallel Core-only image pull + parallel secret / cert / key generation
+#    (Heavy profiled images are NOT pre-pulled to save ~4-5GB of 15GB disk!)
 # ---------------------------------------------------------------------------
 TMP_GEN="$(mktemp -d)"
 trap 'rm -rf "$TMP_GEN"' EXIT
 
-log "Starting parallel docker compose pull + secret/cert generation..."
+log "Starting parallel Core image pull (xray, hysteria, caddy, tomato-webui) + secret/cert generation..."
 
-# Job A: Parallel image pre-pull
+# Job A: Parallel pull of ONLY always-on Core images
 (
-  DOCKER_BUILDKIT=1 docker compose pull --ignore-pull-failures >/tmp/fr-home-aio-pull.log 2>&1 || true
+  DOCKER_BUILDKIT=1 docker compose pull --ignore-pull-failures xray hysteria caddy tomato-webui >/tmp/fr-home-aio-pull.log 2>&1 || true
 ) &
 PID_PULL=$!
 
@@ -250,7 +305,7 @@ fi
 CADDY_PASS_HASH_ESCAPED="${CADDY_PASS_HASH//\$/\$\$}"
 
 # ---------------------------------------------------------------------------
-# 6. Write .env (chmod 600) with escaped bcrypt $ -> $$
+# 7. Write .env (chmod 600) with escaped bcrypt $ -> $$
 # ---------------------------------------------------------------------------
 cat > .env <<EOF
 SERVER_HOST=${SERVER_HOST}
@@ -269,6 +324,7 @@ CADDY_USER="${ADMIN_USER}"
 CADDY_PASS_HASH=${CADDY_PASS_HASH_ESCAPED}
 TOMATO_WEB_PASSWORD="${ADMIN_PASS}"
 ENABLE_KIKOERU=${ENABLE_KIKOERU}
+ENABLE_ZRAM=${ENABLE_ZRAM}
 XRAY_UUID=${XRAY_UUID}
 XRAY_PRIVKEY=${XRAY_PRIVKEY}
 XRAY_PUBKEY=${XRAY_PUBKEY}
@@ -280,7 +336,7 @@ chmod 600 .env
 log "Wrote .env (chmod 600)."
 
 # ---------------------------------------------------------------------------
-# 7. Safely render templates/*.tmpl (Python replacement avoids sed $ / issues)
+# 8. Safely render templates/*.tmpl (Python replacement avoids sed $ / issues)
 # ---------------------------------------------------------------------------
 export SERVER_HOST SERVER_IPV6 PORT_PROXY PORT_WEB PORT_DL PORT_ST PORT_ASMR
 export ADMIN_USER ADMIN_PASS CADDY_PASS_HASH ENABLE_KIKOERU
@@ -294,7 +350,7 @@ mappings = [
     ("templates/xray-config.json.tmpl", "appdata/xray/config.json"),
     ("templates/hysteria.yaml.tmpl", "appdata/hysteria/hysteria.yaml"),
     ("templates/Caddyfile.tmpl", "appdata/caddy/Caddyfile"),
-    ("templates/homepage-services.yaml.tmpl", "appdata/homepage/services.yaml"),
+    ("templates/portal-index.html.tmpl", "appdata/portal/index.html"),
     ("templates/stash-config.yml.tmpl", "appdata/stash/config/config.yml"),
 ]
 
@@ -345,54 +401,24 @@ fi
 $SUDO chown -R 1000:1000 ./media/downloads ./appdata/media-hub/secrets 2>/dev/null || warn "Could not chown 1000:1000 on downloads/secrets."
 
 # ---------------------------------------------------------------------------
-# 8. Start containers
+# 9. Set executable permissions on scripts
 # ---------------------------------------------------------------------------
-COMPOSE_ARGS=()
+chmod +x "${SCRIPT_DIR}/ctl.sh" "${SCRIPT_DIR}/backup.sh" "${SCRIPT_DIR}/deploy.sh"
+
+# ---------------------------------------------------------------------------
+# 10. Start always-on Core containers (on-demand services stay off until ctl.sh)
+# ---------------------------------------------------------------------------
+log "Starting always-on Core stack (xray, hysteria, caddy, tomato-webui, media-backend)..."
+DOCKER_BUILDKIT=1 docker compose up -d --build
+
 if [[ "$ENABLE_KIKOERU" == "1" ]]; then
-  COMPOSE_ARGS+=(--profile kikoeru)
-fi
-
-log "Starting stack with DOCKER_BUILDKIT=1 docker compose ${COMPOSE_ARGS[*]:-} up -d --build ..."
-DOCKER_BUILDKIT=1 docker compose "${COMPOSE_ARGS[@]}" up -d --build
-
-# ---------------------------------------------------------------------------
-# 9. Wait up to 20s for Kavita appsettings.json & patch BaseUrl
-# ---------------------------------------------------------------------------
-KAVITA_CFG="appdata/kavita/appsettings.json"
-for _ in $(seq 1 20); do
-  if [[ -f "$KAVITA_CFG" ]]; then
-    break
-  fi
-  sleep 1
-done
-
-if [[ -f "$KAVITA_CFG" ]]; then
-  PATCHED="$(python3 - "$KAVITA_CFG" << 'PYEOF'
-import json, sys
-from pathlib import Path
-
-p = Path(sys.argv[1])
-data = json.loads(p.read_text(encoding="utf-8"))
-if data.get("BaseUrl") != "/kavita/":
-    data["BaseUrl"] = "/kavita/"
-    p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    print("patched")
-else:
-    print("ok")
-PYEOF
-)"
-  if [[ "$PATCHED" == "patched" ]]; then
-    log "Patched Kavita BaseUrl to /kavita/; restarting kavita..."
-    docker compose restart kavita >/dev/null 2>&1 || true
-  fi
-else
-  warn "Kavita appsettings.json did not appear within 20s; skipping BaseUrl patch."
+  log "ENABLE_KIKOERU=1 set; starting kikoeru profile via ctl.sh..."
+  "${SCRIPT_DIR}/ctl.sh" on kikoeru
 fi
 
 # ---------------------------------------------------------------------------
-# 10. Install weekly Sunday 4am cron for backup.sh
+# 11. Install weekly Sunday 4am cron for backup.sh (KEEP_COUNT=1)
 # ---------------------------------------------------------------------------
-chmod +x "${SCRIPT_DIR}/backup.sh"
 CRON_LINE="0 4 * * 0 cd ${SCRIPT_DIR} && ./backup.sh >> ${SCRIPT_DIR}/backups/cron.log 2>&1"
 if command -v crontab >/dev/null 2>&1; then
   (crontab -l 2>/dev/null | grep -Fv "${SCRIPT_DIR}/backup.sh" || true; echo "$CRON_LINE") | crontab -
@@ -402,7 +428,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 11. Summary & v2rayNG URIs
+# 12. Summary, URLs, 4 v2rayNG URIs & quick ./ctl.sh commands
 # ---------------------------------------------------------------------------
 V6_HOST="${SERVER_IPV6:-}"
 V6_BRACKET=""
@@ -416,18 +442,32 @@ HY2_V4="hysteria2://${HY2_PASS}@${SERVER_HOST}:${PORT_PROXY}/?sni=gateway.icloud
 cat <<EOF
 
 ========================================================================
- fr-home-aio Deployment Complete
+ fr-home-aio v2.0 Ultra-Lite On-Demand Deployment Complete
 ========================================================================
- Web Portal (Caddy):   https://${SERVER_HOST}:${PORT_WEB}/
- Kavita:               https://${SERVER_HOST}:${PORT_WEB}/kavita/
- LANraragi:            https://${SERVER_HOST}:${PORT_WEB}/lrr/
- Stash:                https://${SERVER_HOST}:${PORT_WEB}/stash/
- Downloader:           https://${SERVER_HOST}:${PORT_DL}/
- SillyTavern:          https://${SERVER_HOST}:${PORT_ST}/
- Kikoeru (ASMR):       https://${SERVER_HOST}:${PORT_ASMR}/  (ENABLE_KIKOERU=${ENABLE_KIKOERU})
+ Always-On Core (~220MB RAM):
+   Web Portal (Caddy):   https://${SERVER_HOST}:${PORT_WEB}/
+   Downloader (Hub):     https://${SERVER_HOST}:${PORT_DL}/
+   Tomato WebUI:         https://${SERVER_HOST}:${PORT_WEB}/tomato/
+   Proxy (REALITY+Hy2):  ${SERVER_HOST}:${PORT_PROXY} (TCP+UDP)
 
- Admin Credentials:    ${ADMIN_USER} / ${ADMIN_PASS}
- .env permissions:     600 (keep secret)
+ On-Demand Services (start when needed via ./ctl.sh):
+   Kavita:               https://${SERVER_HOST}:${PORT_WEB}/kavita/
+   LANraragi:            https://${SERVER_HOST}:${PORT_WEB}/lrr/
+   Stash:                https://${SERVER_HOST}:${PORT_WEB}/stash/
+   Audiobookshelf:       https://${SERVER_HOST}:${PORT_WEB}/abs/
+   SillyTavern:          https://${SERVER_HOST}:${PORT_ST}/
+   Kikoeru (ASMR):       https://${SERVER_HOST}:${PORT_ASMR}/  (ENABLE_KIKOERU=${ENABLE_KIKOERU})
+
+ Quick ./ctl.sh Commands:
+   ./ctl.sh on <stash|kavita|lanraragi|abs|tavern|kikoeru>
+   ./ctl.sh only <name>   # Stop other heavy apps first (best for 4GB RAM)
+   ./ctl.sh off <name>    # Stop & remove container (keeps all data)
+   ./ctl.sh sleep         # Sleep all on-demand apps -> ~220MB Core
+   ./ctl.sh status        # Containers + RAM + Disk + ZRAM
+   ./ctl.sh clean         # Prune Docker images/cache + stash cache
+
+ Admin Credentials:      ${ADMIN_USER} / ${ADMIN_PASS}
+ .env permissions:       600 (keep secret)
 
  v2rayNG / Clash Meta / Nekobox Import URIs:
  ----------------------------------------------------------------------

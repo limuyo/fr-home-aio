@@ -2,9 +2,10 @@
 	auto_https off
 }
 
-# Main Web Portal (Homepage + Media Services)
+# Main Web Portal (Static Portal + Media Services)
 :{$PORT_WEB} {
 	tls internal
+	encode zstd gzip
 
 	# Tomato Novel WebUI handles its own authentication; avoid double basic_auth
 	handle /tomato* {
@@ -54,11 +55,8 @@
 		}
 
 		handle {
-			reverse_proxy homepage:3000 {
-				header_up X-Forwarded-Proto {scheme}
-				header_up X-Forwarded-For {remote_host}
-				header_up Host {host}
-			}
+			root * /srv/portal
+			file_server
 		}
 	}
 }
@@ -71,6 +69,7 @@
 		{$CADDY_USER} {$CADDY_PASS_HASH}
 	}
 
+	# SSE stream: keep uncompressed and unbuffered
 	handle /media/api/events {
 		reverse_proxy 172.28.0.30:8080 {
 			flush_interval -1
@@ -81,6 +80,7 @@
 	}
 
 	handle {
+		encode zstd gzip
 		reverse_proxy 172.28.0.30:8080 {
 			header_up X-Forwarded-Proto {scheme}
 			header_up X-Forwarded-For {remote_host}
@@ -89,9 +89,10 @@
 	}
 }
 
-# SillyTavern
+# SillyTavern (on-demand profile: tavern)
 :{$PORT_ST} {
 	tls internal
+	encode zstd gzip
 
 	basic_auth {
 		{$CADDY_USER} {$CADDY_PASS_HASH}
@@ -107,6 +108,7 @@
 # Optional Kikoeru ASMR (uncomment when running with --profile kikoeru)
 # :{$PORT_ASMR} {
 # 	tls internal
+# 	encode zstd gzip
 #
 # 	basic_auth {
 # 		{$CADDY_USER} {$CADDY_PASS_HASH}

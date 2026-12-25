@@ -23,12 +23,13 @@ REQUIRED_FILES = [
     "docker-compose.yml",
     ".env.example",
     "deploy.sh",
+    "ctl.sh",
     "backup.sh",
     ".gitignore",
     "README.md",
     "MUSE_GUIDE.md",
     "templates/stash-config.yml.tmpl",
-    "templates/homepage-services.yaml.tmpl",
+    "templates/portal-index.html.tmpl",
     "templates/hysteria.yaml.tmpl",
     "templates/sillytavern-config.yaml",
     "templates/xray-config.json.tmpl",
@@ -40,12 +41,20 @@ REQUIRED_FILES = [
 YAML_FILES = [
     "docker-compose.yml",
     "templates/stash-config.yml.tmpl",
-    "templates/homepage-services.yaml.tmpl",
     "templates/hysteria.yaml.tmpl",
     "templates/sillytavern-config.yaml",
 ]
 
-EXEC_SCRIPTS = ["deploy.sh", "backup.sh"]
+EXEC_SCRIPTS = ["deploy.sh", "ctl.sh", "backup.sh"]
+
+HEAVY_ON_DEMAND_SERVICES = (
+    "stash",
+    "kavita",
+    "lanraragi",
+    "audiobookshelf",
+    "sillytavern",
+    "kikoeru",
+)
 
 SECRET_PATTERNS = [
     ("Google API Key (AIza...)", re.compile(r"AIza[0-9A-Za-z_\-]{35}")),
@@ -68,6 +77,7 @@ def fallback_yaml_check(text: str, rel_path: str) -> list[str]:
             continue
         if "\t" in line[: len(line) - len(line.lstrip())]:
             errors.append(f"{rel_path}:{lineno}: tab character used for indentation")
+        # Very basic unbalanced quote check on non-comment lines
         if stripped.startswith("- "):
             continue
         if ":" not in stripped and not line.startswith(" "):
@@ -91,7 +101,7 @@ def parse_yaml_file(path: Path) -> tuple[bool, object | None, str]:
 
 
 def check_compose_constraints(compose_path: Path) -> list[str]:
-    """Check <= 5 exposed ports, mem_limit on every service, caddy pinned to 172.28.0.10."""
+    """Check <= 5 exposed ports, mem_limit on every service, caddy pinned to 172.28.0.10, no homepage, and profiles on heavy services."""
     errors: list[str] = []
     text = compose_path.read_text(encoding="utf-8", errors="replace")
 
@@ -104,12 +114,19 @@ def check_compose_constraints(compose_path: Path) -> list[str]:
             return ["docker-compose.yml missing top-level 'services' mapping"]
 
         services: dict = data["services"]
+        if "homepage" in services:
+            errors.append("forbidden service 'homepage' found in docker-compose.yml (use zero-container Caddy static portal)")
+
         exposed_ports: list[str] = []
         for svc_name, svc in services.items():
             if not isinstance(svc, dict):
                 continue
             if "mem_limit" not in svc:
                 errors.append(f"service '{svc_name}' missing 'mem_limit'")
+            if svc_name in HEAVY_ON_DEMAND_SERVICES:
+                profiles = svc.get("profiles")
+                if not isinstance(profiles, list) or not profiles:
+                    errors.append(f"heavy service '{svc_name}' must define non-empty 'profiles' (on-demand only)")
             ports = svc.get("ports")
             if isinstance(ports, list):
                 for p in ports:
@@ -126,10 +143,12 @@ def check_compose_constraints(compose_path: Path) -> list[str]:
                 errors.append("service 'caddy' is not pinned to IP 172.28.0.10")
         return errors
 
+    # Fallback text-based parser when PyYAML is not installed
     in_services = False
     current_service: str | None = None
     services_indent: int | None = None
     svc_has_mem: dict[str, bool] = {}
+    svc_has_profiles: dict[str, bool] = {}
     in_ports = False
     ports_indent: int | None = None
     port_count = 0
@@ -154,6 +173,7 @@ def check_compose_constraints(compose_path: Path) -> list[str]:
             if indent == services_indent and stripped.endswith(":"):
                 current_service = stripped[:-1].strip()
                 svc_has_mem[current_service] = False
+                svc_has_profiles[current_service] = False
                 in_ports = False
                 continue
             if current_service is not None:
@@ -161,6 +181,8 @@ def check_compose_constraints(compose_path: Path) -> list[str]:
                     caddy_block_lines.append(stripped)
                 if stripped.startswith("mem_limit:"):
                     svc_has_mem[current_service] = True
+                if stripped.startswith("profiles:"):
+                    svc_has_profiles[current_service] = True
                 if stripped == "ports:":
                     in_ports = True
                     ports_indent = indent
@@ -171,9 +193,14 @@ def check_compose_constraints(compose_path: Path) -> list[str]:
                     elif indent <= (ports_indent or 0):
                         in_ports = False
 
+    if "homepage" in svc_has_mem:
+        errors.append("forbidden service 'homepage' found in docker-compose.yml (use zero-container Caddy static portal)")
+
     for svc_name, has_mem in svc_has_mem.items():
         if not has_mem:
             errors.append(f"service '{svc_name}' missing 'mem_limit'")
+        if svc_name in HEAVY_ON_DEMAND_SERVICES and not svc_has_profiles.get(svc_name, False):
+            errors.append(f"heavy service '{svc_name}' must define 'profiles' (on-demand only)")
     if port_count > 5:
         errors.append(f"exposed ports count is {port_count} (> 5)")
     if "caddy" not in svc_has_mem:
@@ -210,6 +237,7 @@ def check_port_and_template_policies() -> list[str]:
     """Verify no 80/443 port bindings and correct placeholder syntax in templates."""
     errors: list[str] = []
 
+    # (a) NO PORT_PROXY=443 or 443:443 / 80:80 in .env.example or docker-compose.yml
     env_example = REPO_ROOT / ".env.example"
     if env_example.is_file():
         env_text = env_example.read_text(encoding="utf-8", errors="replace")
@@ -232,6 +260,7 @@ def check_port_and_template_policies() -> list[str]:
             if re.search(r"PORT_PROXY\s*=\s*443\b", stripped):
                 errors.append(f"docker-compose.yml:{lineno}: forbidden PORT_PROXY=443")
 
+    # (b) templates/Caddyfile.tmpl uses {$PORT_WEB} and no ${PORT_
     caddy_tmpl = REPO_ROOT / "templates/Caddyfile.tmpl"
     if caddy_tmpl.is_file():
         caddy_text = caddy_tmpl.read_text(encoding="utf-8", errors="replace")
@@ -240,13 +269,14 @@ def check_port_and_template_policies() -> list[str]:
         if "${PORT_" in caddy_text:
             errors.append("templates/Caddyfile.tmpl: contains forbidden '${PORT_' (use '{$PORT_...}')")
 
-    hp_tmpl = REPO_ROOT / "templates/homepage-services.yaml.tmpl"
-    if hp_tmpl.is_file():
-        hp_text = hp_tmpl.read_text(encoding="utf-8", errors="replace")
-        if "__PORT_WEB__" not in hp_text:
-            errors.append("templates/homepage-services.yaml.tmpl: missing '__PORT_WEB__'")
-        if "${PORT_" in hp_text:
-            errors.append("templates/homepage-services.yaml.tmpl: contains forbidden '${PORT_' (use '__PORT_...__')")
+    # (c) templates/portal-index.html.tmpl uses __PORT_WEB__ and no ${PORT_
+    portal_tmpl = REPO_ROOT / "templates/portal-index.html.tmpl"
+    if portal_tmpl.is_file():
+        portal_text = portal_tmpl.read_text(encoding="utf-8", errors="replace")
+        if "__PORT_WEB__" not in portal_text:
+            errors.append("templates/portal-index.html.tmpl: missing '__PORT_WEB__'")
+        if "${PORT_" in portal_text:
+            errors.append("templates/portal-index.html.tmpl: contains forbidden '${PORT_' (use '__PORT_...__')")
 
     return errors
 
@@ -256,6 +286,7 @@ def main() -> int:
     failures: list[str] = []
     checks_passed = 0
 
+    # 1. Required files + executable scripts + bash -n
     for rel in REQUIRED_FILES:
         p = REPO_ROOT / rel
         if not p.is_file():
@@ -283,6 +314,7 @@ def main() -> int:
         else:
             checks_passed += 1
 
+    # 2. YAML parsing checks
     for rel in YAML_FILES:
         p = REPO_ROOT / rel
         if not p.is_file():
@@ -293,6 +325,7 @@ def main() -> int:
         else:
             checks_passed += 1
 
+    # 3. xray-config.json.tmpl JSON check with __PORT_PROXY__ -> 24443
     xray_path = REPO_ROOT / "templates/xray-config.json.tmpl"
     if xray_path.is_file():
         rendered = xray_path.read_text(encoding="utf-8", errors="replace").replace(
@@ -304,6 +337,7 @@ def main() -> int:
         except json.JSONDecodeError as exc:
             failures.append(f"JSON INVALID: templates/xray-config.json.tmpl: {exc}")
 
+    # 4. docker-compose.yml policy checks
     compose_path = REPO_ROOT / "docker-compose.yml"
     if compose_path.is_file():
         c_errs = check_compose_constraints(compose_path)
@@ -312,12 +346,14 @@ def main() -> int:
         else:
             checks_passed += 1
 
+    # 5. Port & template placeholder policies
     p_errs = check_port_and_template_policies()
     if p_errs:
         failures.extend(f"POLICY: {e}" for e in p_errs)
     else:
         checks_passed += 1
 
+    # 6. Secret leak scan
     s_errs = check_secrets()
     if s_errs:
         failures.extend(f"SECRET: {e}" for e in s_errs)

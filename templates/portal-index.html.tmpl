@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fr-home-aio · Ultra-Lite Portal</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M8 17l8-8 8 8v7a2 2 0 0 1-2 2h-4v-6h-4v6h-4a2 2 0 0 1-2-2v-7z' fill='%2338bdf8'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--card:#141b2d;--border:#24304d;--text:#e6edf7;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399;--sleep:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 40px;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:860px;margin:0 auto}
+header{margin-bottom:20px}
+h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em}
+.sub{margin:4px 0 0;color:var(--muted);font-size:13px}
+h2{margin:22px 0 10px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+a.card{display:block;padding:14px 16px;background:var(--card);border:1px solid var(--border);border-radius:12px;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s}
+a.card:hover,a.card:focus-visible{border-color:var(--accent);transform:translateY(-1px);outline:none}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.name{font-weight:600;font-size:15px}
+.badge{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.on{color:var(--ok);background:rgba(52,211,153,.12)}
+.off{color:var(--sleep);background:rgba(245,158,11,.12)}
+.desc{margin:0;font-size:13px;color:var(--muted)}
+footer{margin-top:24px;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;font-size:13px;color:var(--muted)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--accent);background:rgba(56,189,248,.1);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>fr-home-aio</h1>
+    <p class="sub">v2.0 Ultra-Lite On-Demand · Static Caddy Portal · __SERVER_HOST__:__PORT_WEB__</p>
+  </header>
+
+  <h2>Always-On Core</h2>
+  <section class="grid">
+    <a class="card" href="/tomato/">
+      <div class="top"><span class="name">Tomato Novel</span><span class="badge on">always-on</span></div>
+      <p class="desc">Web novel downloader (native auth)</p>
+    </a>
+    <a class="card" href="https://__SERVER_HOST__:__PORT_DL__/">
+      <div class="top"><span class="name">Media Hub Lite</span><span class="badge on">always-on</span></div>
+      <p class="desc">Ephemeral media downloader (TTL 30m)</p>
+    </a>
+  </section>
+
+  <h2>On-Demand Apps</h2>
+  <section class="grid">
+    <a class="card" href="/stash/">
+      <div class="top"><span class="name">Stash</span><span class="badge off">profile: stash</span></div>
+      <p class="desc">Video &amp; image organizer</p>
+    </a>
+    <a class="card" href="/lrr/">
+      <div class="top"><span class="name">LANraragi</span><span class="badge off">profile: lanraragi</span></div>
+      <p class="desc">Manga &amp; doujinshi reader</p>
+    </a>
+    <a class="card" href="/kavita/">
+      <div class="top"><span class="name">Kavita</span><span class="badge off">profile: kavita</span></div>
+      <p class="desc">Comics, ebooks &amp; light novels</p>
+    </a>
+    <a class="card" href="/abs/">
+      <div class="top"><span class="name">Audiobookshelf</span><span class="badge off">profile: abs</span></div>
+      <p class="desc">Audiobooks &amp; podcasts</p>
+    </a>
+    <a class="card" href="https://__SERVER_HOST__:__PORT_ST__/">
+      <div class="top"><span class="name">SillyTavern</span><span class="badge off">profile: tavern</span></div>
+      <p class="desc">LLM frontend interface</p>
+    </a>
+  </section>
+
+  <footer>
+    Wake/sleep heavy services on SSH: <code>./ctl.sh on &lt;name&gt;</code> to start, <code>./ctl.sh sleep</code> to stop all on-demand apps.
+    (Optional ASMR: <code>./ctl.sh on kikoeru</code> on port __PORT_ASMR__.)
+  </footer>
+</main>
+</body>
+</html>
